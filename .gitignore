@@ -1,0 +1,26 @@
+# Local environment and caches
+.DS_Store
+/.runtime/
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+.env
+.env.*
+!.env.example
+
+# Godot caches and local export credentials
+.godot/
+.import/
+export_credentials.cfg
+
+# Import metadata from the old project, outside the new Godot project
+/alps/**/*.import
+
+# Godot extracts these textures from the tracked, self-contained GLBs.
+# Keep the GLB import settings and script UIDs.
+/alps_remastered/*_*Texture.png
+/alps_remastered/*_*Texture.png.import
+
+# Blender autosaves
+*.blend[0-9]*
