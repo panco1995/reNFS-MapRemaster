@@ -9,6 +9,8 @@ from mathutils import Vector
 ROOT = Path(__file__).resolve().parents[1]
 model, *views = sys.argv[sys.argv.index("--")+1:]
 folder = ROOT/"alps_remastered"
+output = ROOT/"previews"/"B2"
+output.mkdir(exist_ok=True)
 route = json.loads((folder/"routes.json").read_text())
 
 
@@ -61,8 +63,12 @@ scene.camera = camera
 camera.data.lens = 22
 camera.data.clip_end = 4000
 if views == ["top"]:
+    # The horizon is scenic background, not driveable terrain.
+    for obj in scene.objects:
+        if obj.name.startswith("Northern_range"):
+            obj.hide_render = True
     corners = [obj.matrix_world @ Vector(p) for obj in scene.objects
-               if obj.type=="MESH" for p in obj.bound_box]
+               if obj.type=="MESH" and not obj.hide_render for p in obj.bound_box]
     lo = Vector([min(axis) for axis in zip(*corners)])
     hi = Vector([max(axis) for axis in zip(*corners)])
     camera.location = (lo+hi)*.5+Vector((0,0,1750))
@@ -73,7 +79,7 @@ if views == ["top"]:
     scene.render.resolution_y = int(3200*(hi.x-lo.x)/(hi.y-lo.y))+96
     scene.render.film_transparent = True
     scene.cycles.samples = 4
-    scene.render.filepath = str(ROOT/"previews"/f"{model}_top.png")
+    scene.render.filepath = str(output/f"{model}_top.png")
     bpy.ops.render.render(write_still=True)
     views = []
 for view in views:
@@ -83,5 +89,5 @@ for view in views:
     target = at(s+3.25*direction)+Vector((0,0,2.35))
     camera.rotation_euler = (target-camera.location).to_track_quat("-Z","Y").to_euler()
     scene.view_settings.exposure = 1.3 if 414<s<432 else -.25
-    scene.render.filepath = str(ROOT/"previews"/f"{model}_{view}.png")
+    scene.render.filepath = str(output/f"{model}_{view}.png")
     bpy.ops.render.render(write_still=True)

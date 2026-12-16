@@ -1,6 +1,12 @@
-# Alps · B 方案 / 第一版
+# Alps · B 方案 / B2 山体和植被样板
 
 `alps/` 是原始输入。重制版位于 `alps_remastered/`，可独立打开。当前交付是雪山隧道样板和全线路面初版，不是全图美术终版。
+
+## B2.1 / B2.2
+
+- `Pass.glb` 和 `Alps.glb` 的雪山隧道区域使用同一套山体与植被。`Before.glb` 仍是原始导出的对照场景。`previews/Pass_447.png` 是第一版，`previews/B2/Pass_447.png` 是同机位 B2；另有 RD0441、RD0409 和 RD0420 的对照。
+- `tools/highlands.py` 将样板区岩壁和雪坡共边焊接，细分四次。开放边界保持原位，按相邻三角面高度约束位移，每轮检查子面方向。岩层用独立的片岩材质和按世界坐标变化的纹理，积雪按坡度、朝向和海拔分布。北侧远山是视觉背景，不参与道路碰撞或赛道俯视图取景。
+- `tools/vegetation.py` 在细分后的雪坡上定位冷杉、灌木与碎石。冷杉使用共享树干和立体分枝网格，针叶与枝头积雪采用程序化透明裁切贴图；远处的树使用更少枝条。其余路段仍有原版贴片树林。
 
 ## 预览
 
@@ -30,6 +36,7 @@ Blender 也可直接导入 `Pass.glb`（重制样板）、`Before.glb`（对照�
 使用 Python 3.9+、NumPy 和 Pillow（本机版本 2.0.2、11.3.0）。在此目录执行；构建会覆盖同名生成文件，请勿在生成的 GLB 上直接保存手工编辑。
 
 ```sh
+python3 tools/test_highlands.py
 python3 tools/build.py
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path alps_remastered --import
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path alps_remastered -- --verify
@@ -37,7 +44,7 @@ python3 tools/build.py
 
 `--verify` 实例化原版、样板及全图，按原始道路间隔对中心线附近做垂直碰撞射线测试。`python3 tools/build.py --sample-only` 只更新样板和对照模型及路线数据，不更新全图。全图模式需先完成一次完整构建。
 
-重新渲染同机位对比和全图俯视图（Blender 5.3）：
+重新渲染同机位对比和全图俯视图（Blender 5.3，输出到 `previews/B2/`，保留第一版图片）：
 
 ```sh
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P tools/render.py -- Before 441

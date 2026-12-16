@@ -36,6 +36,23 @@ def surface(name, size, seed):
         value = broad*4 + grit*7 + grain*10 + chips*10 - pits*18
         height = .14*grain + chips*.34 - pits*.55 + .2*grit
         base, rough = [67,70,74], 187 + broad*11 + grain*15
+    elif name in ("Schist","Rime"):
+        # Folded beds separated by dark, branching joints at two different scales.
+        warp = .42*broad+.19*noise(18)+.07*grit
+        beds = np.sin(2*np.pi*(x*3+y*11)+warp*3.2)
+        fine = np.cos(2*np.pi*(x*13+y*49)+warp*8)
+        block = noise(9,2)+.33*noise(21)+.17*grit
+        joints = np.exp(-np.abs(block+.23*beds)*14)
+        ledges = np.tanh(1.5*block+.56*beds)
+        fleck = noise(380)+.5*grain
+        value = 21*ledges+11*grit+6*fine+9*fleck-51*joints+5*broad
+        height = 8*ledges+2.2*grit+.49*fine+.32*fleck-3.2*joints
+        base, rough = [131,129,126], 201+grit*12
+        if name=="Rime":
+            # Retain the same joints below the thin snow on exposed ledges.
+            base = [210,216,223]
+            value = value*.81 - 24*np.maximum(0,-ledges)
+            height *= .65
     elif name == "Gneiss":
         warp = .047*broad + .008*grit
         folds = np.sin(2*np.pi*(y*8 + x*2 + warp*3))
@@ -64,6 +81,36 @@ def surface(name, size, seed):
     return png(color), png(pixels(127.5+127.5*normal)), png(pixels(rough).convert("RGB"))
 
 
+def needles(frost):
+    """One twig, not a tree billboard. U follows the stem from trunk to tip."""
+    rng = np.random.default_rng(724 if frost else 328)
+    image = Image.new("RGBA",(1024,512),(38,64,49,0))
+    draw = ImageDraw.Draw(image)
+    draw.line([(8,256),(544,255),(1009,256)],(75,59,42),12)
+    for side in (-1,1):
+        for u in np.linspace(.015,.91,29):
+            root = np.array([16+940*u,256])
+            length = (1-u)**.49*rng.uniform(.66,1.05)
+            delta = length*np.array([rng.uniform(125,220),side*rng.uniform(123,203)])
+            tip = root+delta
+            draw.line([tuple(root),tuple(tip)],(46,61,37),6)
+            for along in np.linspace(.05,1,22):
+                point = root+along*delta
+                for direction in (-1,1):
+                    offset = np.array([-delta[1],delta[0]])*direction
+                    needle = (delta*.15+offset*.17)*rng.uniform(.55,1.2)
+                    green = rng.uniform(.64,1.26)+along*.12
+                    color = tuple((np.array([47,83,60])*green).astype(int))
+                    draw.line([tuple(point),tuple(point+needle)],color,4)
+            if frost and rng.random()<.8:
+                for along in np.linspace(.13,rng.uniform(.54,.95),14):
+                    x,y = root+along*delta+rng.normal(0,4,2)
+                    r = rng.uniform(7,19)*(1-.43*along)
+                    draw.ellipse([x-r*1.5,y-r,x+r*1.5,y+r],
+                                 (189,208,216) if along<.38 else (224,233,236))
+    return png(image)
+
+
 def sign(number):
     im = Image.new("RGB",(512,512),(247,247,239))
     draw = ImageDraw.Draw(im)
@@ -81,8 +128,8 @@ PALETTE = {
     "Steel": ("9ba6af", .32, .72), "Graphite": ("353e47", .52, .45),
     "Joint": ("292e34", .86, 0), "Porcelain": ("d1d3cc", .33, .05),
     "LED": ("fff0c4", .2, 0), "Trunk": ("50382b", .98, 0),
-    "Fir": ("193c36", .9, 0), "Spruce": ("315449", .9, 0),
-    "Frost": ("ccdae3", .84, 0), "Red": ("d53825", .37, 0),
+    "Haze": ("ffffff", .94, 0), "Straw": ("af9162", .95, 0),
+    "Red": ("d53825", .37, 0),
 }
 
 
@@ -102,8 +149,12 @@ class Library:
                 images["baseColorTexture"] = path.read_bytes()
                 if Image.open(path).convert("RGBA").getextrema()[3][0] < 255:
                     attrs.update(alphaMode="MASK",alphaCutoff=.45)
-        elif name in ("Asphalt","Snow","Gneiss","Concrete"):
-            maps = surface(name, 2048 if name=="Asphalt" else 1024, 17+len(name))
+        elif name in ("Needles","Snowy_needles"):
+            images["baseColorTexture"] = needles(name=="Snowy_needles")
+            attrs.update(alphaMode="MASK",alphaCutoff=.34)
+        elif name in ("Asphalt","Snow","Gneiss","Schist","Rime","Concrete"):
+            seed = 17+len("Schist" if name=="Rime" else name)
+            maps = surface(name, 2048 if name=="Asphalt" else 1024, seed)
             images.update(zip(("baseColorTexture","normalTexture","metallicRoughnessTexture"),maps))
             pbr["roughnessFactor"] = 1
         elif name.startswith("Limit"):
