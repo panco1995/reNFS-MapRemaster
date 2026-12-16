@@ -32,7 +32,7 @@ def build(sample_only=False):
         main.guardrail(g,1,393,412)
         main.guardrail(g,1,436,469)
         surroundings(g,alps,main,sample=sample)
-        g.write(OUT/("Pass.glb" if sample else "Alps.glb"),lib)
+        g.write(OUT/("Pass.glb" if sample else "Alps.glb"),lib,compact_indices=True)
 
     def serialize(road):
         return dict(bounds=y_up(road.bounds).round(5).tolist(),length=round(road.d[-1],3))

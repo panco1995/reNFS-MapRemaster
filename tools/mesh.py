@@ -55,11 +55,12 @@ class Geometry:
         sides = np.array([[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]])
         self.triangles(group,mat,pts[:,sides[:,[0,1,2,0,2,3]]].reshape(-1,3,3))
 
-    def write(self, path, library):
+    def write(self, path, library, *, compact_indices=False):
         doc = {key:[] for key in ["nodes","meshes","accessors","bufferViews","materials","textures","images"]}
         doc.update(asset={"version":"2.0","generator":"Alps / terrain workshop"},scene=0)
         blob = bytearray()
         materials = {}
+        image_indices = {}
 
         def view(data, **options):
             blob.extend(b"\0"*(-len(blob)%4))
@@ -69,10 +70,14 @@ class Geometry:
 
         def accessor(data):
             index = data.ndim==1
-            data = data.astype("<u4" if index else "<f4")
+            # glTF reserves 0xffff for primitive restart. Keep larger primitives
+            # at 32 bits and never quantize positions, UVs or normals.
+            short = index and compact_indices and data.max()<65535
+            dtype, component = ("<u2",5123) if short else ("<u4",5125) if index else ("<f4",5126)
+            data = data.astype(dtype)
             assert np.isfinite(data).all()
             doc["accessors"].append(dict(bufferView=view(data.tobytes(),target=34963 if index else 34962),
-                type="SCALAR" if index else "VEC"+str(data.shape[1]), componentType=5125 if index else 5126,
+                type="SCALAR" if index else "VEC"+str(data.shape[1]), componentType=component,
                 count=len(data),min=data.reshape(len(data),-1).min(0).tolist(),
                 max=data.reshape(len(data),-1).max(0).tolist()))
             return len(doc["accessors"])-1
@@ -84,14 +89,23 @@ class Geometry:
                 if "extensions" in item:
                     doc["extensionsUsed"] = list(item["extensions"])
                 for key,data in textures.items():
-                    idx = len(doc["images"])
-                    doc["images"].append(dict(name=name+"_"+key,bufferView=view(data),mimeType="image/png"))
-                    doc["textures"].append({"source":idx})
+                    idx = image_index(name,key,data)
                     parent = item if key=="normalTexture" else item["pbrMetallicRoughness"]
                     parent[key] = {"index":idx}
                 materials[name] = len(doc["materials"])
                 doc["materials"].append(item)
             return materials[name]
+
+        def image_index(name,key,data):
+            # The dry and thaw zones share their 4K base colour image.
+            signature = (key,data)
+            if signature not in image_indices:
+                idx = len(doc["images"])
+                mime = "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png"
+                doc["images"].append(dict(name=name+"_"+key,bufferView=view(data),mimeType=mime))
+                doc["textures"].append({"source":idx})
+                image_indices[signature] = idx
+            return image_indices[signature]
 
         total = 0
         for group, mats in self.groups.items():

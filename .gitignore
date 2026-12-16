@@ -21,6 +21,8 @@ export_credentials.cfg
 # Keep the GLB import settings and script UIDs.
 /alps_remastered/*_*Texture.png
 /alps_remastered/*_*Texture.png.import
+/alps_remastered/*_*Texture.jpg
+/alps_remastered/*_*Texture.jpg.import
 
 # Blender autosaves
 *.blend[0-9]*

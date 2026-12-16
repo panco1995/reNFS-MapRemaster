@@ -2,10 +2,12 @@
 import numpy as np
 
 from mesh import UP, unit
+from pavement import TILE_METRES
 from source import subdivide
 
 STEPS = 4
 ENTRY, EXIT = 413,435
+PASS_START, PASS_END = 384,472
 
 
 class Road:
@@ -24,27 +26,62 @@ class Road:
 
     def build(self, g, route, start=0, end=None):
         end = end if end is not None else (len(self.c)-1)//STEPS
-        for s in range(start,end,64):
-            idx = slice(s*STEPS,min(s+64,end)*STEPS+1)
+        cuts = list(range(start,end,64))+[end]
+        if route==1:
+            cuts = sorted(set(cuts) | {s for s in (PASS_START,EXIT,PASS_END) if start<s<end})
+        for s,stop in zip(cuts,cuts[1:]):
+            idx = slice(s*STEPS,stop*STEPS+1)
             label = f"{route}_{s:04}"
             center, half, lat = self.c[idx], self.half[idx], self.left[idx]
             dist = self.d[idx]
+            detailed = route==1 and PASS_START<=s<PASS_END
+            snowy = detailed and s>=EXIT
+            surface = ("Pass_thaw" if snowy else "Pass_dry") if detailed else "Asphalt"
+            paint = "Pass_paint" if detailed else "Paint"
             # Keep width changes, superelevation and embankment edges independent.
             def lane(x):
                 return center+x[:,None]*lat
 
             w = np.linalg.norm(half,axis=1)
+            if detailed:
+                along = dist-self.d[EXIT*STEPS]
+                # Stretch the longitudinal repeat slightly without moving the
+                # contact patch or changing the common UV phase at the portal.
+                atlas_v = (along+2.5*np.sin(along/21))/TILE_METRES
+                damp = np.clip(along/8,0,1)[:,None,None]
+                tint_rgb = 1-damp*np.array([.12,.09,.02])
             last, shade = -w, .64
             for x,level in [(-w+.4,.94),(-w*.72,1),(-w*.55,.76),(-w*.43,.98),
                             (-w*.26,.79),(-w*.1,.99),(w*.1,.99),(w*.26,.79),
                             (w*.43,.98),(w*.55,.76),(w*.72,1),(w-.4,.94),(w,.64)]:
-                uv = np.stack([np.stack((last,x),1)/5, np.stack((dist,dist),1)/5],2)
-                color = np.broadcast_to(np.array([shade,level])[None,:,None],(len(x),2,3))
-                g.strip("Road_"+label,"Asphalt",lane(last),lane(x),uv,color,smooth=True)
+                if detailed:
+                    # Station-based UVs keep wear paths continuous across chunks.
+                    u = .5+np.stack((last,x),1)/w[:,None]*.5
+                    v = atlas_v
+                    tint = 1-.14*np.sin(dist[:,None]*.18+np.stack((last,x),1)*.3)**2
+                    color = tint[:,:,None]*tint_rgb
+                else:
+                    u,v = np.stack((last,x),1)/5,dist/5
+                    color = np.broadcast_to(np.array([shade,level])[None,:,None],(len(x),2,3))
+                uv = np.stack([u,np.stack((v,v),1)],2)
+                g.strip("Road_"+label,surface,lane(last),lane(x),uv,color,smooth=True)
                 last,shade = x,level
+
+            def stripe_uv(distance,phase):
+                if not detailed:
+                    return None
+                v = distance/10+phase
+                return np.stack([np.tile([.01,.99],(len(v),1)),np.stack([v,v],1)],2)
+
             for side in (-1,1):
                 pos = lane(side*(w-.33)) + self.up[idx]*.014
-                g.strip("Paint_"+label,"Paint",pos-lat*.075,pos+lat*.075)
+                g.strip("Paint_"+label,paint,pos-lat*.075,pos+lat*.075,stripe_uv(dist,side*.23))
+                if snowy:
+                    taper = np.minimum(dist-self.d[EXIT*STEPS],self.d[PASS_END*STEPS]-dist)
+                    width = (.74+.25*np.sin(.47*dist+side)+.19*np.sin(1.12*dist))*np.clip(taper/6,0,1)
+                    rim = lane(side*w)+self.up[idx]*.023
+                    uv = stripe_uv(dist,side*.38)
+                    g.strip("Thaw_"+label,"Pass_slush",rim,rim-side*width[:,None]*lat,uv,flip=side>0)
                 # Bridge the curved road to the old straight terrain segments.
                 edge = center+side*half
                 u = (np.arange(len(edge))%STEPS/STEPS)[:,None]
@@ -52,10 +89,15 @@ class Road:
                 chord = edge[k]*(1-u)+edge[np.minimum(k+STEPS,len(edge)-1)]*u
                 g.strip("Seam_"+label,"Asphalt",edge,chord+side*.09*lat-.035*UP,flip=side<0)
             center = center+self.up[idx]*.015
-            for i in range(0,len(center)-1,6):
-                points = center[i:i+3]
-                offset = lat[i:i+3]*.085
-                g.strip("Paint_"+label,"Paint",points-offset,points+offset)
+            # A dash may straddle a material change or a mesh chunk boundary.
+            phase = ((s-ENTRY)*STEPS)%6 if detailed else 0
+            for i in range(-phase,len(center)-1,6):
+                dash = slice(max(0,i),i+3)
+                if i+2<=0:
+                    continue
+                points = center[dash]
+                offset = lat[dash]*.085
+                g.strip("Paint_"+label,paint,points-offset,points+offset,stripe_uv(dist[dash],0))
 
     def guardrail(self,g,side,start,end):
         sl = slice(start*STEPS,end*STEPS+1)

@@ -3,6 +3,7 @@ from io import BytesIO
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from pavement import asphalt, jpeg, marking, slush
 from source import SOURCE
 
 
@@ -78,7 +79,12 @@ def surface(name, size, seed):
     dx,dy = [np.roll(height,-1,i)-np.roll(height,1,i) for i in (1,0)]
     normal = np.stack((-dx,dy,np.full_like(dx,3)),axis=2)
     normal /= np.linalg.norm(normal,axis=2,keepdims=True)
-    return png(color), png(pixels(127.5+127.5*normal)), png(pixels(rough).convert("RGB"))
+    normals = pixels(127.5+127.5*normal)
+    if name=="Asphalt":
+        # Preserve the fallback asphalt's resolution, but avoid storing its
+        # stochastic colour and normal fields as two large lossless bitmaps.
+        return jpeg(color,93), jpeg(normals,93), png(pixels(rough))
+    return png(color), png(normals), png(pixels(rough).convert("RGB"))
 
 
 def needles(frost):
@@ -137,13 +143,30 @@ class Library:
     def __init__(self):
         self.maps = {}
 
+    def road_surfaces(self):
+        diffuse, normals, roughness = asphalt()
+        base = jpeg(diffuse,90)
+        for index,name in enumerate(("Pass_dry","Pass_thaw")):
+            attrs = {"doubleSided":True}
+            pbr = {"metallicFactor":0,"roughnessFactor":1,"baseColorFactor":[1,.99,.96,1]}
+            maps = dict(baseColorTexture=base,normalTexture=jpeg(normals[index],91),
+                        metallicRoughnessTexture=png(roughness[index]))
+            self.maps[name] = attrs,pbr,maps
+
     def get(self, name):
         if name in self.maps:
+            return self.maps[name]
+        if name in ("Pass_dry","Pass_thaw"):
+            self.road_surfaces()
             return self.maps[name]
         attrs = {"doubleSided":True}
         pbr = {"metallicFactor":0, "roughnessFactor":.87}
         images = {}
-        if name.startswith("Legacy_"):
+        if name in ("Pass_paint","Pass_slush"):
+            images["baseColorTexture"] = png(marking() if name=="Pass_paint" else slush())
+            attrs.update(alphaMode="MASK",alphaCutoff=.5)
+            pbr["roughnessFactor"] = .58 if name=="Pass_paint" else .43
+        elif name.startswith("Legacy_"):
             path = SOURCE/"textures"/(name[7:]+".png")
             if path.exists():
                 images["baseColorTexture"] = path.read_bytes()
